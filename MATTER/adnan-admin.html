@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATTER CORE · Access Admin</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--panel:#fff;--line:#dbe3ec;--txt:#111827;--mut:#64748b;--acc:#1e3a8a;--danger:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:15px 24px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font:600 16px ui-monospace,Consolas,monospace;letter-spacing:.12em}.brand b{color:#2563eb}
+main{width:min(720px,calc(100% - 32px));margin:36px auto}
+.card{padding:24px;margin-bottom:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 20px rgba(15,23,42,.04)}
+h1{margin:0 0 6px;font-size:23px}h2{margin:0 0 14px;font-size:17px}
+p{color:var(--mut)}
+.notice{padding:12px;border:1px solid #f4c46a;border-radius:6px;background:#fff8e7;color:#714b00;font-size:13px}
+form{display:grid;gap:12px;margin-top:18px}
+label{display:grid;gap:5px;color:var(--mut);font-size:13px}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:5px;font:inherit;color:var(--txt)}
+button{padding:9px 13px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--txt);font:inherit;cursor:pointer}
+button[type=submit]{border-color:var(--acc);background:var(--acc);color:white;font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}.account-email{overflow-wrap:anywhere;font-weight:600}.meta{color:var(--mut);font-size:12px}
+.danger{color:var(--danger)}#message{min-height:20px;margin-top:10px;color:var(--danger);font-size:13px}#message.ok{color:#166534}
+[hidden]{display:none!important}
+@media(max-width:520px){header{padding:12px 16px}.card{padding:18px}.row{align-items:flex-start}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">MATTER <b>CORE</b> · ACCESS ADMIN</div>
+ <button id="signOut" type="button" hidden>Sign out</button>
+</header>
+<main>
+ <div class="notice">Access is enforced by the server. All times are recorded in UTC. Seven business days means Monday–Friday only; the paid-at date counts as day one when it is a weekday, and access ends at 23:59:59 UTC on day seven.</div>
+ <section id="setupPanel" class="card" hidden>
+  <h1>Set up administrator</h1>
+  <p>Create the first administrator. This setup is available only until the first administrator is created.</p>
+  <form id="setupForm">
+   <label>Administrator email<input id="setupEmail" type="email" autocomplete="username" required></label>
+   <label>Password (at least 12 characters)<input id="setupPassword" type="password" minlength="12" autocomplete="new-password" required></label>
+   <label>Confirm password<input id="setupConfirm" type="password" minlength="12" autocomplete="new-password" required></label>
+   <button type="submit">Create administrator</button>
+  </form>
+ </section>
+ <section id="adminPanel" hidden>
+  <div class="card">
+   <h1>Customer access</h1>
+   <p>Create credentials and grant seven business days of access immediately. Use the UTC paid-at field to record the actual payment time.</p>
+   <form id="customerForm">
+    <label>Customer email<input id="customerEmail" type="email" autocomplete="off" required></label>
+    <label>Initial password (at least 12 characters)<input id="customerPassword" type="password" minlength="12" autocomplete="new-password" required></label>
+    <label>Paid at (UTC; defaults to now)<input id="paidAt" type="datetime-local"></label>
+    <button type="submit">Create account and grant access</button>
+   </form>
+  </div>
+  <div class="card">
+   <h2>Accounts</h2>
+   <div id="accountList" aria-live="polite"></div>
+  </div>
+  <div class="card">
+   <h2>Recent administrator activity</h2>
+   <div id="auditList" aria-live="polite"></div>
+  </div>
+ </section>
+ <div id="message" role="status" aria-live="polite"></div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function showMessage(text, success = false) {
+  $('message').textContent = text;
+  $('message').className = success ? 'ok' : '';
+}
+function utcLabel(value) {
+  return value ? new Date(value).toLocaleString('en-GB', { timeZone: 'UTC', hour12: false }) + ' UTC' : '—';
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    ...options,
+    headers: { ...(options.headers || {}), ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Request failed.');
+  return result;
+}
+async function refreshDashboard() {
+  const [userResult, auditResult] = await Promise.all([api('/api/admin/users'), api('/api/admin/audit')]);
+  const list = $('accountList');
+  list.replaceChildren();
+  userResult.users.forEach(user => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const info = document.createElement('div');
+    const email = document.createElement('div');
+    email.className = 'account-email';
+    email.textContent = user.email;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${user.status} · Paid ${utcLabel(user.paidAt)} · Expires ${utcLabel(user.accessExpiresAt)}`;
+    info.append(email, meta);
+    row.append(info);
+    if (user.status === 'active') {
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.dataset.action = 'revoke';
+      revoke.dataset.id = user.id;
+      revoke.textContent = 'Revoke';
+      row.append(revoke);
+    } else {
+      const grant = document.createElement('button');
+      grant.type = 'button';
+      grant.dataset.action = 'grant';
+      grant.dataset.id = user.id;
+      grant.textContent = 'Grant 7 business days';
+      row.append(grant);
+    }
+    list.append(row);
+  });
+  if (!list.childElementCount) list.textContent = 'No customer accounts yet.';
+  const audit = $('auditList');
+  audit.replaceChildren();
+  auditResult.events.forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const detail = document.createElement('div');
+    detail.className = 'meta';
+    detail.textContent = `${utcLabel(item.createdAt)} · ${item.actorEmail} · ${item.action} · ${item.subjectEmail}`;
+    row.append(detail);
+    audit.append(row);
+  });
+  if (!audit.childElementCount) audit.textContent = 'No activity recorded yet.';
+}
+async function initialize() {
+  try {
+    const status = await api('/api/bootstrap');
+    if (status.adminSetupRequired) {
+      $('setupPanel').hidden = false;
+      return;
+    }
+    const identity = await api('/api/me');
+    if (identity.user.role !== 'admin') { window.location.replace('/'); return; }
+    $('adminPanel').hidden = false;
+    $('signOut').hidden = false;
+    await refreshDashboard();
+    const events = new EventSource('/api/admin/events');
+    events.addEventListener('update', () => {
+      refreshDashboard().catch(error => showMessage(error.message));
+    });
+    events.addEventListener('session_expired', () => window.location.replace('/'));
+  } catch (error) {
+    console.error('Could not load the admin dashboard', error);
+    showMessage(error.message || 'Could not load the admin dashboard.');
+    if (error.message.includes('Sign in')) window.location.replace('/');
+  }
+}
+$('setupForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  showMessage('');
+  if ($('setupPassword').value !== $('setupConfirm').value) {
+    showMessage('Passwords do not match.');
+    return;
+  }
+  try {
+    await api('/api/setup-admin', {
+      method: 'POST',
+      body: JSON.stringify({ email: $('setupEmail').value.trim(), password: $('setupPassword').value })
+    });
+    window.location.reload();
+  } catch (error) {
+    console.error('Administrator setup failed', error);
+    showMessage(error.message || 'Administrator setup failed.');
+  }
+});
+$('customerForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  showMessage('');
+  const paidAt = $('paidAt').value;
+  try {
+    await api('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: $('customerEmail').value.trim(),
+        password: $('customerPassword').value,
+        paidAt: paidAt || undefined
+      })
+    });
+    $('customerForm').reset();
+    showMessage('Account created and access granted. Share the credentials privately.', true);
+    await refreshDashboard();
+  } catch (error) {
+    console.error('Customer account creation failed', error);
+    showMessage(error.message || 'Could not create the account.');
+  }
+});
+$('accountList').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  button.disabled = true;
+  showMessage('');
+  try {
+    const path = `/api/admin/users/${encodeURIComponent(button.dataset.id)}/${button.dataset.action}`;
+    await api(path, { method: 'POST', body: JSON.stringify({}) });
+    showMessage(button.dataset.action === 'grant' ? 'Access granted for seven business days.' : 'Access revoked.', true);
+    await refreshDashboard();
+  } catch (error) {
+    console.error('Could not update customer access', error);
+    showMessage(error.message || 'Could not update customer access.');
+    button.disabled = false;
+  }
+});
+$('signOut').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST', body: JSON.stringify({}) }); }
+  catch (error) { console.error('Sign out request failed', error); }
+  window.location.assign('/');
+});
+initialize();
+</script>
+</body>
+</html>

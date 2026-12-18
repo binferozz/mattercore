@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATTER CORE · Sign in</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--panel:#fff;--line:#dbe3ec;--txt:#111827;--mut:#64748b;--acc:#1e3a8a}
+*{box-sizing:border-box}
+body{min-height:100vh;margin:0;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{width:min(420px,100%);padding:30px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 12px 40px rgba(15,23,42,.08)}
+.brand{margin-bottom:20px;font:600 16px ui-monospace,Consolas,monospace;letter-spacing:.14em}.brand b{color:#2563eb}
+h1{margin:0 0 6px;font-size:22px}p{color:var(--mut)}
+form{display:grid;gap:12px;margin-top:20px}
+label{display:grid;gap:5px;color:var(--mut);font-size:13px}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:5px;font:inherit;color:var(--txt)}
+button{padding:10px;border:1px solid var(--acc);border-radius:5px;background:var(--acc);color:white;font:inherit;font-weight:600;cursor:pointer}
+a{color:var(--acc)}#error{min-height:20px;color:#b91c1c;font-size:13px}
+#setupLink{display:none;margin-top:14px;font-size:13px}
+</style>
+</head>
+<body>
+<main class="card">
+ <div class="brand">MATTER <b>CORE</b></div>
+ <h1>Sign in</h1>
+ <p>Use the email and password provided by your administrator.</p>
+ <form id="loginForm">
+  <label>Email<input id="email" type="email" autocomplete="username" required></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Sign in</button>
+ </form>
+ <div id="error" role="alert" aria-live="polite"></div>
+ <a id="setupLink" href="/adnan-admin.html">First-time administrator setup</a>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+if (window.loginReason === 'signin') $('error').textContent = 'Please sign in to continue.';
+if (window.loginReason === 'expired') $('error').textContent = 'Your access has expired. Contact your administrator.';
+fetch('/api/bootstrap', { credentials: 'same-origin' })
+  .then(response => response.json())
+  .then(data => { if (data.adminSetupRequired) $('setupLink').style.display = 'inline-block'; })
+  .catch(error => { console.error('Could not check administrator setup', error); });
+$('loginForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('error').textContent = '';
+  try {
+    const response = await fetch('/api/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Sign in failed.');
+    window.location.assign(result.user.role === 'admin' ? '/adnan-admin.html' : '/adnan.html');
+  } catch (error) {
+    console.error('Sign in failed', error);
+    $('error').textContent = error.message || 'Sign in failed.';
+  }
+});
+</script>
+</body>
+</html>
